@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import tensorflow as tf
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageFilter, ImageOps, ImageEnhance
 from scipy.fft import dctn
 from tqdm.auto import tqdm
 
@@ -32,7 +32,8 @@ def compute_perceptual_hash(image):
 
 
 def restore_image(image, denoise=True, sharpen=True, median_size=3,
-                  sharpen_radius=1.0, sharpen_percent=100, sharpen_threshold=3):
+                  sharpen_radius=1.0, sharpen_percent=100, sharpen_threshold=3,
+                  contrast=False, brightness=False, brightness_factor=2.0):
     """Class 16 filters: median denoising followed by unsharp masking.
 
     Accept a PIL image and return a new RGB image at the original size.
@@ -43,7 +44,11 @@ def restore_image(image, denoise=True, sharpen=True, median_size=3,
         raise ValueError("median_size must be an odd integer >= 3")
     if sharpen_radius <= 0 or sharpen_percent < 0 or sharpen_threshold < 0:
         raise ValueError("Invalid unsharp mask parameters")
+    if brightness_factor < 0:
+        raise ValueError("brightness_factor must be non-negative")
+    
     result = image.convert("RGB")
+
     if denoise:
         result = result.filter(ImageFilter.MedianFilter(size=median_size))
     if sharpen:
@@ -51,6 +56,13 @@ def restore_image(image, denoise=True, sharpen=True, median_size=3,
             radius=sharpen_radius, percent=sharpen_percent,
             threshold=sharpen_threshold,
         ))
+
+    if contrast:
+        result = ImageOps.autocontrast(result)
+
+    if brightness:
+        result = ImageEnhance.Brightness(result).enhance(brightness_factor)
+
     return result
 
 
@@ -73,14 +85,21 @@ def images_to_tensor_batches(filenames, targets, directory, batch_size=64,
     options = {} if quality_options is None else dict(quality_options)
 
     if quality_mode == "selective":
-        required = {"filename", "apply_denoise", "apply_sharpen"}
+        flag_columns = [
+            "apply_denoise",
+            "apply_sharpen",
+            "apply_contrast",
+            "apply_brightness",
+        ]
+        required = {"filename", *flag_columns}
+
         if not required.issubset(quality_manifest.columns):
             raise ValueError("quality_manifest is missing required columns")
         if quality_manifest["filename"].duplicated().any():
             raise ValueError("quality_manifest filenames must be unique")
-        actions = quality_manifest.set_index("filename")[[
-            "apply_denoise", "apply_sharpen"
-        ]].to_dict("index")
+        
+        actions = quality_manifest.set_index("filename")[flag_columns].to_dict("index")
+
         missing = set(filenames) - set(actions)
         if missing:
             raise ValueError(f"quality_manifest is missing {len(missing)} filenames")
@@ -90,17 +109,23 @@ def images_to_tensor_batches(filenames, targets, directory, batch_size=64,
     def load_image(filepath):
         image_path = os.fsdecode(filepath)
         filename = os.path.basename(image_path)
+
         with Image.open(image_path) as image:
             image = image.convert("RGB")
+
             if quality_mode == "selective":
                 flags = actions[filename]
-                if flags["apply_denoise"] or flags["apply_sharpen"]:
+
+                if any(flags.values()):
                     image = restore_image(
                         image,
                         denoise=bool(flags["apply_denoise"]),
                         sharpen=bool(flags["apply_sharpen"]),
+                        contrast=bool(flags["apply_contrast"]),
+                        brightness=bool(flags["apply_brightness"]),
                         **options,
                     )
+
             return np.asarray(image, dtype=np.float32) / 255.0
 
     def load_pair(filepath, target):
