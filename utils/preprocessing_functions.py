@@ -88,7 +88,7 @@ def images_to_tensor_batches(filenames, targets, directory, batch_size=64,
         actions = {}
 
     def load_image(filepath):
-        image_path = os.fsdecode(filepath.item())
+        image_path = os.fsdecode(filepath)
         filename = os.path.basename(image_path)
         with Image.open(image_path) as image:
             image = image.convert("RGB")
