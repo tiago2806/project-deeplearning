@@ -8,6 +8,17 @@ from PIL import Image, ImageFilter, ImageOps, ImageEnhance
 from scipy.fft import dctn
 from tqdm.auto import tqdm
 
+import matplotlib as plt
+import tensorflow as tf
+
+path = '../Data/Tiny_ImageNet_Project_2026_Students/images'
+
+def get_image(image_path):
+    image = tf.io.read_file(image_path)
+    image = tf.io.decode_jpeg(image, channels=3)
+    image = image / 255
+    return image
+
 
 def compute_perceptual_hash(image):
     grey = image.convert("L").resize(
@@ -138,3 +149,19 @@ def images_to_tensor_batches(filenames, targets, directory, batch_size=64,
         dataset = dataset.shuffle(len(filenames), seed=42)
     return (dataset.map(load_pair, num_parallel_calls=tf.data.AUTOTUNE)
             .batch(batch_size).prefetch(tf.data.AUTOTUNE))
+
+
+def show_quality_candidates(rows, score_column, title):
+    rows = rows.reset_index(drop=True)
+    if rows.empty:
+        print(f"No candidates for: {title}")
+        return
+    fig, axes = plt.subplots(1, len(rows), figsize=(2.2 * len(rows), 3), squeeze=False)
+    for ax, (_, row) in zip(axes[0], rows.iterrows()):
+        with Image.open(os.path.join(path, row["filename"])) as image:
+            ax.imshow(image.convert("RGB"))
+        ax.set_title(f"{row['filename']}\n{score_column}: {row[score_column]:.3f}", fontsize=8)
+        ax.axis("off")
+    fig.suptitle(title)
+    plt.tight_layout()
+    plt.show()
