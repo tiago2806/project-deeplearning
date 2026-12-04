@@ -20,14 +20,21 @@ FOCUS_METRIC = "macro_f1"
 
 
 class MacroF1(callbacks.Callback):
-    """Computes validation macro-F1 at the end of each epoch."""
-    def __init__(self, ds, y_true, name="val_macro_f1"):
+    """Computes macro-F1 at the end of each epoch.
+    Always logs val_macro_f1; also logs macro_f1 (train) if train data is given."""
+    def __init__(self, val_ds, y_val, train_ds=None, y_train=None):
         super().__init__()
-        self.ds, self.y_true, self.name = ds, y_true, name
+        self.val_ds, self.y_val = val_ds, y_val
+        self.train_ds, self.y_train = train_ds, y_train
+
+    def _macro_f1(self, ds, y_true):
+        y_pred = self.model.predict(ds, verbose=0).argmax(axis=1)
+        return f1_score(y_true, y_pred, average="macro")
 
     def on_epoch_end(self, epoch, logs=None):
-        y_pred = self.model.predict(self.ds, verbose=0).argmax(axis=1)
-        logs[self.name] = f1_score(self.y_true, y_pred, average="macro")
+        logs["val_macro_f1"] = self._macro_f1(self.val_ds, self.y_val)
+        if self.train_ds is not None:
+            logs["macro_f1"] = self._macro_f1(self.train_ds, self.y_train)
 
 
 def plot_history(history, title="Model", focus_metric=FOCUS_METRIC):
